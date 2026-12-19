@@ -1,0 +1,4 @@
+__pycache__/
+chirp.db
+.secret_key
+
