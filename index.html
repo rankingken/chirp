@@ -1,0 +1,70 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chirp</title>
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<style>
+:root{--bg:#000;--fg:#e7e9ea;--mut:#71767b;--bd:#2f3336;--ac:#1d9bf0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif}
+.wrap{max-width:1000px;margin:auto;display:grid;grid-template-columns:220px 1fr 260px}
+nav,aside{padding:12px;position:sticky;top:0;height:100vh}nav a,nav button{display:block;color:var(--fg);text-decoration:none;font-size:19px;padding:10px 14px;border-radius:999px;background:none;border:0;cursor:pointer;text-align:left}
+nav a:hover{background:#181818}.logo{font-size:28px;font-weight:800;color:var(--ac);padding:10px 14px}
+main{border-left:1px solid var(--bd);border-right:1px solid var(--bd);min-height:100vh}
+header{padding:14px;font-weight:700;font-size:19px;border-bottom:1px solid var(--bd);position:sticky;top:0;background:rgba(0,0,0,.85);backdrop-filter:blur(8px)}
+.tabs{display:flex;border-bottom:1px solid var(--bd)}.tabs button{flex:1;padding:14px;background:none;border:0;color:var(--mut);font-weight:600;cursor:pointer}.tabs .on{color:var(--fg);border-bottom:3px solid var(--ac)}
+.box{padding:14px;border-bottom:1px solid var(--bd)}textarea,input{width:100%;background:none;border:1px solid var(--bd);color:var(--fg);padding:10px;border-radius:8px;font:inherit;margin:4px 0}
+textarea{border:0;resize:none;font-size:19px;outline:0}
+.btn{background:var(--ac);color:#fff;border:0;border-radius:999px;padding:8px 18px;font-weight:700;cursor:pointer}.btn.ghost{background:none;border:1px solid var(--bd);color:var(--fg)}
+.post{padding:12px 14px;border-bottom:1px solid var(--bd);cursor:pointer}.post:hover{background:#080808}
+.who{font-weight:700;color:var(--fg);text-decoration:none}.mut{color:var(--mut)}.acts{display:flex;gap:28px;margin-top:8px;color:var(--mut)}
+.acts span{cursor:pointer}.acts .liked{color:#f91880}.row{display:flex;justify-content:space-between;align-items:center}
+.body{white-space:pre-wrap;word-break:break-word;margin-top:2px}.err{color:#f4212e}
+.imgs{display:grid;gap:4px;margin-top:8px;border-radius:12px;overflow:hidden}.imgs.n2,.imgs.n3,.imgs.n4{grid-template-columns:1fr 1fr}.imgs img{width:100%;max-height:300px;object-fit:cover;display:block}
+@media(max-width:800px){.wrap{grid-template-columns:1fr}nav,aside{display:none}}
+</style></head><body>
+<div class="wrap">
+<nav><div class="logo">Chirp</div>
+<a href="/">Home</a>
+{% if user %}<a href="/u/{{user.username}}">Profile</a><form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Log out (@{{user.username}})</button></form>{% endif %}</nav>
+<main id="main"></main>
+<aside><input id="q" placeholder="Search posts"><div id="results"></div>
+{% if not user %}<div class="box" style="border:1px solid var(--bd);border-radius:12px;margin-top:12px">
+<b>Join Chirp</b><input id="un" placeholder="username"><input id="pw" type="password" placeholder="password">
+<div class="err" id="err"></div><button class="btn" onclick="auth('/signup')">Sign up</button> <button class="btn ghost" onclick="auth('/login')">Log in</button></div>{% endif %}</aside>
+</div>
+<script>
+const CSRF=document.querySelector('meta[name=csrf-token]').content;
+const USER={{ (user.username if user else None)|tojson }}, VIEW={{ view|tojson }}, PROFILE={{ (profile or {})|tojson }};
+const $=s=>document.querySelector(s), esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=t=>esc(t).replace(/#(\w+)/g,'<a style="color:var(--ac)" href="#" onclick="event.stopPropagation();search(\'%23$1\');return false">#$1</a>').replace(/@(\w+)/g,'<a style="color:var(--ac)" href="/u/$1" onclick="event.stopPropagation()">@$1</a>');
+const ago=d=>{const s=(Date.now()-new Date(d+'Z'))/1e3;return s<60?'now':s<3600?Math.floor(s/60)+'m':s<86400?Math.floor(s/3600)+'h':new Date(d+'Z').toLocaleDateString()};
+async function post(url,data){const r=await fetch(url,{method:'POST',headers:{'X-CSRF-Token':CSRF},body:new URLSearchParams(data||{})});if(r.status===403){alert('Session expired. Reloading.');location.reload();return {}}return r.json().catch(()=>({}))}
+async function auth(u){const r=await post(u,{username:$('#un').value,password:$('#pw').value});r.error?$('#err').textContent=r.error:location.reload()}
+function card(p){return `<div class="post" onclick="location='/post/${p.id}'"><div><a class="who" href="/u/${p.username}" onclick="event.stopPropagation()">@${p.username}</a> <span class="mut">· ${ago(p.created)}</span></div>
+<div class="body">${fmt(p.body)}</div>${(p.images||[]).length?`<div class="imgs n${p.images.length}">${p.images.map(i=>`<img loading="lazy" alt="" src="/img/${i}">`).join('')}</div>`:''}<div class="acts"><span>💬 ${p.replies}</span><span class="${p.liked?'liked':''}" onclick="event.stopPropagation();like(${p.id})">${p.liked?'♥':'♡'} ${p.likes}</span>
+${p.username===USER?`<span onclick="event.stopPropagation();del(${p.id})">🗑</span>`:''}</div></div>`}
+const composer=(parent)=>USER?`<div class="box"><textarea id="body" rows="2" maxlength="280" placeholder="${parent?'Post your reply':'What is happening?'}"></textarea>
+<div class="row"><span><label class="mut" style="cursor:pointer" title="Add images">🖼 <input type="file" id="pics" accept="image/jpeg,image/png,image/webp" multiple hidden onchange="picked()"></label> <span class="mut" id="picn"></span></span><span class="mut" id="cnt">280</span><button class="btn" onclick="send(${parent||'null'})">${parent?'Reply':'Post'}</button></div></div>`:'';
+function bind(){const b=$('#body');if(b)b.oninput=()=>$('#cnt').textContent=280-b.value.length}
+function picked(){const n=$('#pics').files.length;$('#picn').textContent=n?n+' image'+(n>1?'s':''):''}
+async function shrink(f){if(f.size<=900*1024)return f;try{const bm=await createImageBitmap(f),k=Math.min(1,1200/Math.max(bm.width,bm.height)),c=document.createElement('canvas');c.width=Math.round(bm.width*k);c.height=Math.round(bm.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(bm,0,0,c.width,c.height);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));return b&&b.size<f.size?new File([b],'photo.jpg',{type:'image/jpeg'}):f}catch(e){return f}}
+async function send(parent){const body=$('#body').value,files=[...($('#pics')?.files||[])];if(!body.trim()&&!files.length)return;if(files.length>4)return alert('Max 4 images');
+ const fd=new FormData();fd.append('body',body);fd.append('parent_id',parent||'');for(const f of files)fd.append('images',await shrink(f));
+ const r=await fetch('/api/post',{method:'POST',headers:{'X-CSRF-Token':CSRF},body:fd});if(r.status===403){location.reload();return}const j=await r.json().catch(()=>({}));if(!r.ok)return alert(j.error||'Upload failed');load()}
+async function like(id){if(!USER)return alert('Log in first');await post(`/api/post/${id}/like`);load()}
+async function del(id){if(confirm('Delete post?')){await post(`/api/post/${id}/delete`);VIEW==='thread'?location='/':load()}}
+async function follow(n){await post('/api/follow/'+n);location.reload()}
+let tab='all';
+async function load(){
+ const m=$('#main');
+ if(VIEW==='home'){const ps=await (await fetch('/api/feed?tab='+tab)).json();
+  m.innerHTML=`<header>Home</header><div class="tabs"><button class="${tab=='all'?'on':''}" onclick="tab='all';load()">For you</button><button class="${tab=='following'?'on':''}" onclick="tab='following';load()">Following</button></div>${composer()}${ps.map(card).join('')||'<div class="box mut">Nothing here yet.</div>'}`}
+ else if(VIEW==='profile'){const ps=await (await fetch(`/api/user/${PROFILE.username}/posts`)).json();
+  m.innerHTML=`<header>@${PROFILE.username}</header><div class="box"><div class="row"><h2>@${PROFILE.username}</h2>${USER&&USER!==PROFILE.username?`<button class="btn ${PROFILE.is_following?'ghost':''}" onclick="follow('${PROFILE.username}')">${PROFILE.is_following?'Unfollow':'Follow'}</button>`:''}</div>
+  <div class="mut"><b style="color:var(--fg)">${PROFILE.following}</b> Following · <b style="color:var(--fg)">${PROFILE.followers}</b> Followers</div></div>${ps.map(card).join('')}`}
+ else{const d=await (await fetch('/api/post/'+PROFILE.id)).json();
+  m.innerHTML=`<header><a href="/" style="color:inherit;text-decoration:none">←</a> Post</header>${card(d.post)}${composer(PROFILE.id)}${d.replies.reverse().map(card).join('')}`}
+ bind()}
+async function search(t){const q=t||$('#q').value;if(!q)return;const ps=await (await fetch('/api/search?q='+encodeURIComponent(q))).json();
+ $('#main').innerHTML=`<header>Search: ${esc(q)}</header>`+(ps.map(card).join('')||'<div class="box mut">No results</div>')}
+$('#q').onkeydown=e=>e.key==='Enter'&&search();
+load();
+</script></body></html>
